@@ -18,6 +18,7 @@ GH_REPO="dd_wcag"
 DEFAULT_GIT_URL="https://github.com/${GH_OWNER}/${GH_REPO}.git"
 DEFAULT_BRANCH="master"
 THEME_FILE="dd_wcag_theme.yml"
+ICON_RELDIR="assets/icons"
 
 REPO_URL=""
 BRANCH=""
@@ -34,6 +35,7 @@ TARGET=""
 EXPLICIT=""
 TUI_EXTRACTED=""
 GUI_EXTRACTED=""
+ICON_SRC_HINT=""
 
 cleanup() {
   if [[ -n "${WORKDIR}" && -d "${WORKDIR}" ]]; then
@@ -128,10 +130,12 @@ Install behavior:
   - Installs the theme to ~/.config/ldnddev/${THEME_FILE} only if that file is missing
   - A window-only install does not replace the theme file
   - On Linux, writes a launcher for each binary that is installed
+  - On Linux, installs the shared hicolor icon (Icon=dd_wcag) for both launchers
   - The window needs Vulkan and Wayland or X11
 
 Uninstall behavior:
   - Removes only the chosen binary and its .desktop launcher
+  - Removes the desktop icon when no dd_wcag launcher remains
   - Leaves ${CONFIG_DIR}/${THEME_FILE} and ~/.config/ldnddev in place
   Pass the same --prefix and XDG_DATA_HOME used at install time.
 USAGE
@@ -319,6 +323,116 @@ apps_dir() {
   esac
 }
 
+# Icons follow the same XDG / prefix rules as launchers.
+hicolor_dir() {
+  if [[ -n "${XDG_DATA_HOME:-}" ]]; then
+    case "${PREFIX}" in
+      "${HOME}" | "${HOME}"/*)
+        printf '%s/icons/hicolor\n' "${XDG_DATA_HOME}"
+        return
+        ;;
+    esac
+  fi
+  case "${PREFIX}" in
+    "${HOME}" | "${HOME}"/*)
+      printf '%s/.local/share/icons/hicolor\n' "${HOME}"
+      ;;
+    *)
+      printf '%s/share/icons/hicolor\n' "$(dirname "${PREFIX}")"
+      ;;
+  esac
+}
+
+
+icon_src_has_files() {
+  local dir="$1"
+  [[ -f "${dir}/${APP_NAME}.svg" ]] \
+    && [[ -f "${dir}/png/48/${APP_NAME}.png" ]] \
+    && [[ -f "${dir}/png/256/${APP_NAME}.png" ]] \
+    && [[ -f "${dir}/png/512/${APP_NAME}.png" ]]
+}
+
+# Optional $1 is a checkout or package directory to prefer.
+find_icon_src() {
+  local hint="${1:-}" src_dir
+  if [[ -n "${hint}" ]]; then
+    if icon_src_has_files "${hint}"; then
+      printf '%s\n' "${hint}"
+      return 0
+    fi
+    if icon_src_has_files "${hint}/${ICON_RELDIR}"; then
+      printf '%s\n' "${hint}/${ICON_RELDIR}"
+      return 0
+    fi
+  fi
+  if src_dir="$(local_src_dir)"; then
+    if icon_src_has_files "${src_dir}/${ICON_RELDIR}"; then
+      printf '%s\n' "${src_dir}/${ICON_RELDIR}"
+      return 0
+    fi
+  fi
+  return 1
+}
+
+# Used when the release package has no icons (current tags until the next release).
+fetch_icon_src() {
+  local dest base
+  if [[ -z "${WORKDIR}" ]]; then
+    WORKDIR="$(mktemp -d)"
+  fi
+  dest="${WORKDIR}/icons-src"
+  mkdir -p "${dest}/png/48" "${dest}/png/256" "${dest}/png/512"
+  base="https://raw.githubusercontent.com/${GH_OWNER}/${GH_REPO}/${DEFAULT_BRANCH}/${ICON_RELDIR}"
+  download "${base}/${APP_NAME}.svg" "${dest}/${APP_NAME}.svg" || return 1
+  download "${base}/png/48/${APP_NAME}.png" "${dest}/png/48/${APP_NAME}.png" || return 1
+  download "${base}/png/256/${APP_NAME}.png" "${dest}/png/256/${APP_NAME}.png" || return 1
+  download "${base}/png/512/${APP_NAME}.png" "${dest}/png/512/${APP_NAME}.png" || return 1
+  printf '%s\n' "${dest}"
+}
+
+refresh_icon_cache() {
+  local root="$1"
+  if command -v gtk-update-icon-cache >/dev/null 2>&1 && [[ -f "${root}/index.theme" ]]; then
+    gtk-update-icon-cache -f -t "${root}" >/dev/null 2>&1 || true
+  fi
+}
+
+install_icons() {
+  local src="" root sz
+  if ! on_linux; then
+    return 0
+  fi
+  if src="$(find_icon_src "${1:-${ICON_SRC_HINT:-}}")"; then
+    :
+  elif src="$(fetch_icon_src)"; then
+    :
+  else
+    echo "warning: desktop icon files not found; launchers will use Icon=${APP_NAME} once the icons are installed." >&2
+    return 0
+  fi
+  root="$(hicolor_dir)"
+  for sz in 48 256 512; do
+    mkdir -p "${root}/${sz}x${sz}/apps"
+    install -m 0644 "${src}/png/${sz}/${APP_NAME}.png" "${root}/${sz}x${sz}/apps/${APP_NAME}.png"
+  done
+  mkdir -p "${root}/scalable/apps"
+  install -m 0644 "${src}/${APP_NAME}.svg" "${root}/scalable/apps/${APP_NAME}.svg"
+  refresh_icon_cache "${root}"
+}
+
+remove_icons() {
+  local root sz
+  if ! on_linux; then
+    return 0
+  fi
+  root="$(hicolor_dir)"
+  for sz in 48 256 512; do
+    remove_path "${root}/${sz}x${sz}/apps/${APP_NAME}.png"
+  done
+  remove_path "${root}/scalable/apps/${APP_NAME}.svg"
+  refresh_icon_cache "${root}"
+}
+
 # Quote one Exec argument. A literal % is %%.
 desktop_quote() {
   local s="$1"
@@ -346,7 +460,6 @@ write_desktop() {
   local terminal="$5"
   local startup="$6"
   local wmclass="${7:-}"
-  local icon="${8:-utilities-terminal}"
   local exec_q
   exec_q="$(desktop_quote "${bin}")"
   {
@@ -359,7 +472,7 @@ write_desktop() {
     printf '%s\n' "Exec=${exec_q}"
     printf '%s\n' "TryExec=${bin}"
     printf '%s\n' "Terminal=${terminal}"
-    printf '%s\n' "Icon=${icon}"
+    printf '%s\n' "Icon=${APP_NAME}"
     printf '%s\n' "Categories=Utility;"
     printf '%s\n' "Keywords=wcag;apca;contrast;accessibility;color;"
     printf '%s\n' "StartupNotify=${startup}"
@@ -380,6 +493,7 @@ install_launchers() {
   fi
   dir="$(apps_dir)"
   mkdir -p "${dir}"
+  install_icons "${ICON_SRC_HINT:-}"
   if [[ -x "${PREFIX}/${APP_NAME}" ]]; then
     write_desktop \
       "${dir}/${APP_NAME}.desktop" \
@@ -398,8 +512,7 @@ install_launchers() {
       "${PREFIX}/${GUI_NAME}" \
       "false" \
       "true" \
-      "${APP_ID}" \
-      "applications-graphics"
+      "${APP_ID}"
     echo "Launcher: ${dir}/${GUI_NAME}.desktop"
   fi
   refresh_desktop_database "${dir}"
@@ -557,6 +670,12 @@ install_from_prebuilt() {
   if [[ -n "${GUI_EXTRACTED}" ]]; then
     install_named_binary "${GUI_EXTRACTED}" "${GUI_NAME}"
   fi
+  ICON_SRC_HINT=""
+  if [[ -n "${TUI_EXTRACTED}" ]]; then
+    ICON_SRC_HINT="$(dirname "${TUI_EXTRACTED}")"
+  elif [[ -n "${GUI_EXTRACTED}" ]]; then
+    ICON_SRC_HINT="$(dirname "${GUI_EXTRACTED}")"
+  fi
   if [[ "${TARGET}" == "gui" ]]; then
     echo "Window install leaves ${CONFIG_DIR}/${THEME_FILE} unchanged."
   else
@@ -627,6 +746,7 @@ install_from_source() {
       install_named_binary "${src_dir}/target/release/${GUI_NAME}" "${GUI_NAME}"
       ;;
   esac
+  ICON_SRC_HINT="${src_dir}"
   if [[ "${TARGET}" == "gui" ]]; then
     echo "Window install leaves ${CONFIG_DIR}/${THEME_FILE} unchanged."
   else
@@ -666,6 +786,9 @@ uninstall_installed() {
     case "${TARGET}" in
       gui|both) remove_path "${apps}/${GUI_NAME}.desktop" ;;
     esac
+    if [[ ! -e "${apps}/${APP_NAME}.desktop" && ! -e "${apps}/${GUI_NAME}.desktop" ]]; then
+      remove_icons
+    fi
     refresh_desktop_database "${apps}"
   fi
   echo "Left theme in place: ${CONFIG_DIR}/${THEME_FILE}"

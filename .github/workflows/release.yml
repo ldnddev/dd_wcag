@@ -61,8 +61,13 @@ jobs:
           test -f "${bin}"
           cp "${bin}" dist/dd_wcag
           cp dd_wcag_theme.yml dist/dd_wcag_theme.yml
+          mkdir -p dist/assets/icons/png/48 dist/assets/icons/png/256 dist/assets/icons/png/512
+          cp assets/icons/dd_wcag.svg dist/assets/icons/dd_wcag.svg
+          cp assets/icons/png/48/dd_wcag.png dist/assets/icons/png/48/dd_wcag.png
+          cp assets/icons/png/256/dd_wcag.png dist/assets/icons/png/256/dd_wcag.png
+          cp assets/icons/png/512/dd_wcag.png dist/assets/icons/png/512/dd_wcag.png
           strip dist/dd_wcag || true
-          tar -C dist -czf "${asset}" dd_wcag dd_wcag_theme.yml
+          tar -C dist -czf "${asset}" dd_wcag dd_wcag_theme.yml assets
           if command -v sha256sum >/dev/null 2>&1; then
             sha256sum "${asset}" > "${asset}.sha256"
           else

@@ -21,7 +21,7 @@ curl -fsSL https://raw.githubusercontent.com/ldnddev/dd_wcag/master/install.sh |
 curl -fsSL https://raw.githubusercontent.com/ldnddev/dd_wcag/master/install.sh | bash -s -- --both
 ```
 
-The installer detects OS and CPU, downloads the matching GitHub Release package when one exists (Linux glibc x86_64/arm64, macOS Intel/Apple Silicon), and puts the binary in `~/.local/bin`. Alpine/musl and unpublished targets fall back to a cargo build. A default theme is copied to `~/.config/ldnddev/` only if that file is missing. On Linux it writes a launcher under `~/.local/share/applications/` (`dd_wcag.desktop` opens a terminal; `dd_wcag-gui.desktop` opens the window). Pin a release with `--version`, or force a cargo build with `--from-source`:
+The installer detects OS and CPU, downloads the matching GitHub Release package when one exists (Linux glibc x86_64/arm64, macOS Intel/Apple Silicon), and puts the binary in `~/.local/bin`. Alpine/musl and unpublished targets fall back to a cargo build. A default theme is copied to `~/.config/ldnddev/` only if that file is missing. On Linux it writes a launcher under `~/.local/share/applications/` (`dd_wcag.desktop` opens a terminal; `dd_wcag-gui.desktop` opens the window). Both use the shared `dd_wcag` icon. Pin a release with `--version`, or force a cargo build with `--from-source`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ldnddev/dd_wcag/master/install.sh | bash -s -- --version v0.9.5
@@ -45,7 +45,7 @@ cargo run -p dd_wcag_gui --bin dd_wcag-gui
 
 `cargo build` skips the window. Build it with `-p dd_wcag_gui`. The window needs Vulkan, Wayland or X11, fontconfig, and FreeType.
 
-Uninstall asks which binary to remove. `--tui`, `--gui`, or `--both` skip the question. `-uninstall` leaves the theme file in place. Pass the same `--prefix`, `--config-dir`, and `XDG_DATA_HOME` you used at install time.
+Uninstall asks which binary to remove. `--tui`, `--gui`, or `--both` skip the question. `-uninstall` leaves the theme file in place and removes the desktop icon when no dd_wcag launcher remains. Pass the same `--prefix`, `--config-dir`, and `XDG_DATA_HOME` you used at install time.
 
 ```bash
 ./install.sh -uninstall --both
